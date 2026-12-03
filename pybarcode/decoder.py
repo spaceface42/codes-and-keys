@@ -8,7 +8,13 @@ from typing import List, Optional, Sequence
 from .aztec import decode_aztec_matrix, detect_aztec
 from .micro_qr import decode_micro_qr_oriented, is_micro_qr_oriented
 from .qr import decode_qr_oriented, is_qr_oriented
-from .render import raster_to_module_matrix, read_png_pixels, read_svg_matrix
+from .render import (
+    MAX_DECODE_INPUT_BYTES,
+    MAX_MATRIX_SIZE,
+    raster_to_module_matrix,
+    read_png_pixels,
+    read_svg_matrix,
+)
 
 
 @dataclass(frozen=True)
@@ -36,6 +42,10 @@ def decode_matrix(matrix: Sequence[Sequence[int]]) -> DecodedBarcode:
     n = len(mat)
     if n < 11 or any(len(r) != n for r in mat):
         raise ValueError("Matrix must be square with size >= 11")
+    if n > MAX_MATRIX_SIZE:
+        raise ValueError(
+            f"Matrix size {n} exceeds decode limit ({MAX_MATRIX_SIZE})"
+        )
 
     cur = mat
     for _ in range(4):
@@ -100,11 +110,21 @@ def decode_file(path: str, fmt: Optional[str] = None) -> DecodedBarcode:
 
     if chosen == "png":
         with open(path, "rb") as f:
-            pixels = read_png_pixels(f.read())
+            data = f.read(MAX_DECODE_INPUT_BYTES + 1)
+        if len(data) > MAX_DECODE_INPUT_BYTES:
+            raise ValueError(
+                f"Input file exceeds decode limit ({MAX_DECODE_INPUT_BYTES} bytes)"
+            )
+        pixels = read_png_pixels(data)
         mat = raster_to_module_matrix(pixels)
     elif chosen == "svg":
-        with open(path, "r", encoding="utf-8") as f:
-            mat = read_svg_matrix(f.read())
+        with open(path, "rb") as f:
+            data = f.read(MAX_DECODE_INPUT_BYTES + 1)
+        if len(data) > MAX_DECODE_INPUT_BYTES:
+            raise ValueError(
+                f"Input file exceeds decode limit ({MAX_DECODE_INPUT_BYTES} bytes)"
+            )
+        mat = read_svg_matrix(data.decode("utf-8"))
     else:
         raise ValueError(f"Unsupported format: {chosen!r}")
 

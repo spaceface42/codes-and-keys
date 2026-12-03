@@ -14,6 +14,7 @@ All three share:
 - **Zero external dependencies**: Pure Python stdlib (`zlib`, `struct`, `argparse`, `dataclasses`, `functools`, `tempfile`, `xml.sax.saxutils`).
 - **Vector & Pixel output**: Run-merged **SVG** (custom colors, transparent background, `--responsive` `viewBox`-only), compact **1-bit PNG** (grayscale or indexed `PLTE` + `tRNS` transparency), and Unicode half-block terminal art.
 - **Failsafe CLI**: Atomic file writes, bounded stream reads, TTY binary-PNG guard, and clean error exits.
+- **Unified decoding**: Auto-detect QR, Micro QR, and Aztec from binary matrices, PNG, or SVG files, including rotation handling and Reed–Solomon recovery.
 
 ---
 
@@ -36,6 +37,10 @@ python3 micro_qr.py 'Hello, Micro!' -o sample_micro_qr.png
 
 # Terminal preview (omit -o)
 python3 aztec.py 'Hello!'
+
+# Decode PNG/SVG files
+python3 decode.py sample.png
+python3 decode.py sample.svg --raw
 ```
 
 Or run them directly after `chmod +x`:
@@ -119,19 +124,38 @@ svg_str = to_svg(az.matrix, module_size=10, border=2)
 png_bytes = to_png(qr.matrix, module_size=8, border=4, bg_color="transparent")
 ```
 
+`to_svg()` and `to_png()` both use `module_size` for the number of output pixels per barcode module. The older `scale=` keyword remains accepted by `to_png()` for compatibility.
+
+The unified decoder is available from the package API:
+
+```python
+from pybarcode import decode_file, decode_matrix
+
+result = decode_file("sample.png")
+print(result.symbology, result.text)
+```
+
 ---
 
 ## Encoding & Scanner Notes
 
 - **ASCII vs. UTF-8**: Stick to pure ASCII when designing protocols/IDs/URLs—it is unambiguous on every scanner and packs into smaller symbols. For Unicode text, all three scripts encode `str` as UTF-8 without an ECI header by default because many consumer mobile scanners misread or ignore ECI headers; pass `--eci 26` (`aztec.py` / `qrcode.py`) only when targeting strict ECI-capable readers.
 - **Micro QR reader support**: Default smartphone camera apps often do not decode Micro QR (`M1–M4`); use a Micro-QR-capable scanner or industrial reader.
+- **Decoder resource limits**: PNG/SVG inputs are capped at 16 MiB, decoded PNGs at 16 million pixels, SVG matrices and direct matrices at 177×177, and irregular pixel grids are rejected.
 
 ---
 
 ## Tests
 
-[`tests/`](tests) contains an independent pure-Python decoder and verification suite covering all 36 Aztec sizes, all 40 QR versions, all 8 Micro QR configurations, Reed-Solomon & BCH syndromes, bit-stuffing boundaries, SVG/PNG rendering, and CLI error handling:
+[`tests/`](tests) contains an independent pure-Python decoder and verification suite covering all 36 Aztec sizes, all 40 QR versions, all 8 Micro QR configurations, Reed-Solomon & BCH syndromes, bit-stuffing boundaries, SVG/PNG rendering, decoder resource limits, and CLI error handling:
 
 ```bash
 python3 -m unittest discover -s tests -v
+```
+
+Optional interoperability tests use the independent [Segno](https://segno.readthedocs.io/) encoder to validate QR and Micro QR decoding against externally generated matrices:
+
+```bash
+python3 -m pip install segno
+python3 -m unittest tests.test_interoperability -v
 ```

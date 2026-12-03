@@ -16,6 +16,14 @@ from .io_utils import require_int, write_atomic
 
 Color = Union[str, Tuple[int, int, int]]
 
+# Decoder-side resource limits. They are deliberately much larger than the
+# largest supported barcode matrix (177x177) while preventing untrusted files
+# from allocating unbounded Python lists or decompressed buffers.
+MAX_DECODE_INPUT_BYTES = 16 * 1024 * 1024
+MAX_PNG_PIXELS = 16 * 1024 * 1024
+MAX_SVG_CHARS = 4 * 1024 * 1024
+MAX_MATRIX_SIZE = 177
+
 
 def _is_transparent(color: Optional[Color]) -> bool:
     if color is None:
@@ -296,6 +304,10 @@ def _paeth(a: int, b: int, c: int) -> int:
 
 def read_png_pixels(data: bytes) -> List[List[int]]:
     """Decode PNG bytes into a 2D binary pixel grid (1 = dark, 0 = light)."""
+    if len(data) > MAX_DECODE_INPUT_BYTES:
+        raise ValueError(
+            f"PNG input exceeds decode limit ({MAX_DECODE_INPUT_BYTES} bytes)"
+        )
     if len(data) < 8 or data[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("Not a valid PNG file")
 
@@ -330,6 +342,12 @@ def read_png_pixels(data: bytes) -> List[List[int]]:
     if ihdr is None:
         raise ValueError("Missing PNG IHDR chunk")
     width, height, bit_depth, color_type, comp, filt, interlace = ihdr
+    if width == 0 or height == 0:
+        raise ValueError("PNG dimensions must be positive")
+    if width * height > MAX_PNG_PIXELS:
+        raise ValueError(
+            f"PNG pixel count exceeds decode limit ({MAX_PNG_PIXELS} pixels)"
+        )
     if comp != 0 or filt != 0 or interlace != 0:
         raise ValueError("Unsupported PNG compression/filter/interlace mode")
 
@@ -443,6 +461,10 @@ def raster_to_module_matrix(pixels: List[List[int]]) -> List[List[int]]:
     w = len(pixels[0]) if h else 0
     if h == 0 or w == 0:
         raise ValueError("Empty pixel grid")
+    if h > MAX_PNG_PIXELS or w > MAX_PNG_PIXELS or h * w > MAX_PNG_PIXELS:
+        raise ValueError(f"Pixel grid exceeds decode limit ({MAX_PNG_PIXELS} pixels)")
+    if any(len(row) != w for row in pixels):
+        raise ValueError("Pixel grid must be rectangular")
 
     min_y, max_y = h, -1
     min_x, max_x = w, -1
@@ -621,6 +643,8 @@ def _rects_from_path_d(d: str) -> List[Tuple[float, float, float, float]]:
 
 def read_svg_matrix(svg_text: str) -> List[List[int]]:
     """Parse an SVG barcode string into a 2D binary matrix (1 = dark, 0 = light)."""
+    if len(svg_text) > MAX_SVG_CHARS:
+        raise ValueError(f"SVG input exceeds decode limit ({MAX_SVG_CHARS} characters)")
     root = ET.fromstring(svg_text)
     vb = root.attrib.get("viewBox")
     vb_w = vb_h = None
@@ -684,6 +708,10 @@ def read_svg_matrix(svg_text: str) -> List[List[int]]:
     n = max(rows_n, cols_n)
     if n < 11:
         raise ValueError(f"Detected SVG matrix size {n} is too small")
+    if n > MAX_MATRIX_SIZE:
+        raise ValueError(
+            f"Detected SVG matrix size {n} exceeds decode limit ({MAX_MATRIX_SIZE})"
+        )
 
     mat = [[0] * n for _ in range(n)]
     for x, y, w, h in rects:

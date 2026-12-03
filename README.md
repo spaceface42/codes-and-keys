@@ -116,7 +116,7 @@ qr = encode_qr("Hello, QR!", ec_level="M")
 mq = encode_micro_qr("01234", version="M1")
 
 svg_str = to_svg(az.matrix, module_size=10, border=2)
-png_bytes = to_png(qr.matrix, scale=8, border=4, bg_color="transparent")
+png_bytes = to_png(qr.matrix, module_size=8, border=4, bg_color="transparent")
 ```
 
 ---

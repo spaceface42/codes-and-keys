@@ -130,10 +130,12 @@ def _clear_bit_range(buf: bytearray, offset: int, p0: int, p1: int) -> None:
 
 def to_png(
     matrix: Sequence[Sequence[int]],
-    scale: int = 10,
+    module_size: int = 10,
     border: int = 2,
     fg_color: Color = (0, 0, 0),
     bg_color: Optional[Color] = (255, 255, 255),
+    *,
+    scale: Optional[int] = None,
 ) -> bytes:
     """
     Render a 2D binary matrix as a compact 1-bit PNG using only stdlib (`zlib` + `struct`).
@@ -141,14 +143,22 @@ def to_png(
     Uses 1-bit grayscale (color type 0) for black-on-white, or 1-bit indexed
     palette (color type 3) for custom colors or transparent backgrounds.
     """
-    _validate_render_params(scale, border)
+    # ``scale`` was the original public name. Keep accepting it for callers
+    # upgrading from older versions, while making ``module_size`` consistent
+    # with ``to_svg``.
+    if scale is not None:
+        if module_size != 10:
+            raise ValueError("Pass either module_size or the deprecated scale alias, not both")
+        module_size = scale
+
+    _validate_render_params(module_size, border)
     n = _validate_matrix(matrix)
     fg = _parse_rgb(fg_color)
     transparent_bg = _is_transparent(bg_color)
     bg = (255, 255, 255) if transparent_bg else _parse_rgb(bg_color)  # type: ignore[arg-type]
     is_bw = (not transparent_bg) and fg == (0, 0, 0) and bg == (255, 255, 255)
 
-    img_size = (n + 2 * border) * scale
+    img_size = (n + 2 * border) * module_size
     row_byte_len = (img_size + 7) // 8
 
     bg_row_bytes = bytearray([0xFF] * row_byte_len)
@@ -157,7 +167,7 @@ def to_png(
         bg_row_bytes[-1] = (0xFF << unused_bits) & 0xFF
     bg_scanline = b"\x00" + bytes(bg_row_bytes)
 
-    raw_rows: List[bytes] = [bg_scanline] * (border * scale)
+    raw_rows: List[bytes] = [bg_scanline] * (border * module_size)
 
     for row in matrix:
         line = bytearray(1 + row_byte_len)
@@ -171,15 +181,15 @@ def to_png(
                 _clear_bit_range(
                     line,
                     1,
-                    (border + start_x) * scale,
-                    (border + x) * scale,
+                    (border + start_x) * module_size,
+                    (border + x) * module_size,
                 )
             else:
                 x += 1
         scanline = bytes(line)
-        raw_rows.extend([scanline] * scale)
+        raw_rows.extend([scanline] * module_size)
 
-    raw_rows.extend([bg_scanline] * (border * scale))
+    raw_rows.extend([bg_scanline] * (border * module_size))
 
     compressed = zlib.compress(b"".join(raw_rows), level=9)
     color_type = 0 if is_bw else 3
@@ -251,7 +261,7 @@ def emit_rendered_output(
     elif fmt == "png":
         png = to_png(
             matrix,
-            scale=scale,
+            module_size=scale,
             border=border,
             fg_color=fg,
             bg_color=bg,
